@@ -1,4 +1,7 @@
-"""Streaming pretrain mix: FineWeb-Edu 60% / Cosmopedia 30% / FineMath 10%."""
+"""Streaming pretrain mix: FineWeb-Edu 60% / Cosmopedia 30% / FineMath 10%.
+
+Nav: ``README.rst`` · ``architecture.md`` · ``JOURNAL.md``.
+"""
 
 from __future__ import annotations
 

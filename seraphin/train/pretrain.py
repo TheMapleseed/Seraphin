@@ -1,4 +1,7 @@
-"""Local BF16 pretrain loop for Seraphin (Accelerate + safetensors checkpoints)."""
+"""Local BF16 pretrain loop for Seraphin (Accelerate + safetensors checkpoints).
+
+Nav: ``README.rst`` · ``architecture.md`` · ``JOURNAL.md``.
+"""
 
 from __future__ import annotations
 

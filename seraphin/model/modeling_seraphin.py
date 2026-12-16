@@ -1,4 +1,7 @@
-"""Seraphin causal LM: Qwen-style GQA, hybrid RoPE/NoPE, weight-tied loop K, MTP."""
+"""Seraphin causal LM: Qwen-style GQA, hybrid RoPE/NoPE, weight-tied loop K, MTP.
+
+Nav: ``README.rst`` · ``architecture.md`` · ``JOURNAL.md``.
+"""
 
 from __future__ import annotations
 

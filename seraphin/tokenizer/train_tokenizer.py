@@ -1,4 +1,7 @@
-"""Train Hugging Face byte-level BPE for Seraphin and register agent specials."""
+"""Train Hugging Face byte-level BPE for Seraphin and register agent specials.
+
+Nav: ``README.rst`` · ``architecture.md`` · ``JOURNAL.md``.
+"""
 
 from __future__ import annotations
 

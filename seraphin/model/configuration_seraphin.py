@@ -1,4 +1,7 @@
-"""SeraphinConfig — Qwen-style dense + loop K + MTP (+ hybrid RoPE/NoPE)."""
+"""SeraphinConfig — Qwen-style dense + loop K + MTP (+ hybrid RoPE/NoPE).
+
+Nav: ``README.rst`` · ``architecture.md`` · ``JOURNAL.md``.
+"""
 
 from __future__ import annotations
 

@@ -1,4 +1,5 @@
-// Default local smoke pretrain (debug model + short context)
+// Nav: ../README.rst | ../architecture.md | ../JOURNAL.md
+// Default local Hub pretrain (debug model + short context)
 model {
   path "configs/model_debug.kdl"
 }

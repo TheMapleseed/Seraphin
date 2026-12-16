@@ -1,4 +1,7 @@
-"""Pack tokenized documents into fixed-length training sequences."""
+"""Pack tokenized documents into fixed-length training sequences.
+
+Nav: ``README.rst`` · ``architecture.md``.
+"""
 
 from __future__ import annotations
 

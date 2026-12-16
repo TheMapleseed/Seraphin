@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "seraphin"
 version = "0.1.0"
 description = "Seraphin: Qwen-style looped dense base LM (pretrain + public spec)"
-readme = "README.md"
+readme = "README.rst"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.9"
 authors = [{ name = "Seraphin" }]

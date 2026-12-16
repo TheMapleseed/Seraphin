@@ -1,8 +1,10 @@
 # Seraphin Architecture
 
+**Nav:** [README.rst](README.rst) · [JOURNAL.md](JOURNAL.md) · [LICENSE](LICENSE)
+
 **Scope (frozen):** Seraphin **pretrains** a Qwen-style base and **publishes the public spec** (this document + modeling/tokenizer artifacts). We do **not** run mid-train, SFT, or RLVR. Tool calling, think format, and Magnitude inference contracts are specified so others can post-train from the base.
 
-Training decisions, dataset validation, and checkpoint notes: [JOURNAL.md](JOURNAL.md).
+Training decisions, dataset validation, and checkpoint notes: [JOURNAL.md](JOURNAL.md). Setup and repo map: [README.rst](README.rst).
 
 ## Goals
 

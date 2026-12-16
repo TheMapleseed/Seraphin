@@ -1,4 +1,7 @@
-"""Minimal KDL reader for Seraphin flat/nested configs (no external kdl dep)."""
+"""Minimal KDL reader for Seraphin flat/nested configs (no external kdl dep).
+
+Nav: ``README.rst`` · ``configs/``.
+"""
 
 from __future__ import annotations
 

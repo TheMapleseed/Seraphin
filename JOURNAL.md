@@ -1,6 +1,8 @@
 # Seraphin Training Journal
 
-Running log of dataset validation, decisions, checkpoints, and eval gates. Architecture lives in [architecture.md](architecture.md).
+**Nav:** [README.rst](README.rst) · [architecture.md](architecture.md) · [LICENSE](LICENSE)
+
+Running log of dataset validation, decisions, checkpoints, and eval gates. Architecture lives in [architecture.md](architecture.md). Setup and repo map: [README.rst](README.rst).
 
 ---
 

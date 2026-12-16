@@ -1,3 +1,4 @@
+// Nav: ../README.rst | ../architecture.md | ../JOURNAL.md
 // ~3B Qwen-style unique params; loop_k=2 doubles effective depth (not param count)
 model {
   vocab_size 128000

@@ -1,3 +1,4 @@
+// Nav: ../README.rst | ../architecture.md | ../JOURNAL.md
 // Tiny model for local smoke tests (CPU/MPS/small GPU)
 model {
   vocab_size 128000
