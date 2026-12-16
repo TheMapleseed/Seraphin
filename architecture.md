@@ -130,3 +130,24 @@ If you attach a lightweight vision encoder (like `google/siglip-so400m-patch14-3
 1. **Tokenizer:** Train a 32K or 48K BPE tokenizer on a 2GB slice of `fineweb-edu` (`sample-10BT`) + `python-edu` + `xlam-function-calling-60k`, explicitly registering `<think>`, `</think>`, `<tool_call>`, `</tool_call>`, and `<image>` as non-splittable special tokens.
 2. **Pretrain (10B–30B tokens):** Stream `fineweb-edu` (60%) + `smollm-corpus` (30%) + `finemath` (10%) with sequence packing (`max_seq_len=4096` or `8192`).
 3. **Multimodal Projector Warmup + SFT (1–2 epochs):** Freeze the LLM backbone briefly to align the vision projector on `pixmo-cap` + `pixmo-docs`, then unfreeze and run 1–2 epochs of mixed SFT combining `smoltalk`, `xlam-function-calling-60k`, `When2Call`, `hermes_reasoning_tool_use`, and `wave-ui`.
+
+
+Yes — with one important caveat on **how hyperscalers actually spend their budgets**. In fact, almost every single piece of the stack we designed maps directly onto the hardware bottlenecks that hyperscalers are optimizing for in 2026:
+
+### Where It Matches Hyperscaler Production Stacks
+
+* **MLA / GQA + Quantized KV Cache + Prefix Sharing:** At hyperscaler scale, **KV cache memory bandwidth**—not FLOPs—is what caps concurrent users and drives cost-per-token. Compressing KV states (MLA or aggressive GQA) with 8-bit K / 4-bit V and sliding-window RoPE + global NoPE layers lets clusters serve vastly larger batches and longer agentic contexts on the same HBM budget.
+* **Ultra-Sparse MoE + Early/Async Routing:** Hyperscalers love sparse MoE because it lets them scale total model capacity without scaling FLOPs per token. Using a **pre-attention early router** gives datacenter interconnects (NVLink/InfiniBand) time to prefetch remote expert weights or complete all-to-all dispatch *while* the GPU is busy executing attention.
+* **Co-Trained MTP Heads (Speculative Decoding):** Native Multi-Token Prediction heads are now standard in frontier hyperscaler serving because they turn memory-bound decode steps into compute-bound parallel verification passes.
+* **English + Tooling Specialization:** Hyperscalers increasingly deploy **routed fleets of specialized small models** (e.g., dedicated fast tool-calling and UI-grounding models) rather than sending every simple agentic step to a massive generalist frontier model.
+
+### The One Big Difference: Looped Layers in the Cloud
+
+Where a hyperscaler *might* diverge from your Magnitude-native design is **recursive looping**:
+
+* **On Magnitude (Local):** Total parameter footprint is the #1 constraint (fitting into 16–32 GB VRAM without hitting NVMe). Looping a block $K$ times gives you deeper effective reasoning for free in terms of weight storage.
+* **At a Hyperscaler (Cloud):** HBM capacity is abundant across a multi-GPU node, so parameter count is less constrained than **raw per-token latency and FLOPs**. Looping increases sequential depth (and therefore latency per token) without adding unique parameter capacity, which is why unlooped, ultra-sparse MoE stacks historically dominated cloud serving. That said, newer depth-sharing variants (like **Hyperloop Transformers** and **Ouro/Inkling-style looped middle blocks**) are gaining traction in cloud settings specifically because fitting a model on fewer GPUs slashes inter-GPU communication overhead.
+
+---
+
+For a broader overview of how dense, sparse MoE, and hybrid architectures compare when deploying across different hardware and serving workloads, check out [Open-Weight LLM Architectures of 2026 | Dense, MoE & Hybrid](https://www.youtube.com/watch?v=iavjej2_4mQ). This video directly walks through how architectural choices like attention hybrids, sparse expert routing, KV cache sizing, and quantization trade off latency, throughput, and memory on real hardware.
