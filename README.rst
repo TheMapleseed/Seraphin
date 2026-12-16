@@ -18,6 +18,15 @@ Qwen-style **looped dense** base LM under **Apache-2.0** (modeling + HF BPE
 tokenizer). **Scope:** pretrain + public architecture / post-train **spec**.
 No mid-train / SFT / RLVR in this repo's jobs.
 
+**Scale is open.** First-ship defaults (~3B: 36 layers, width 2048 / FFN 11008,
+vocab **128000**) are starting points in ``configs/model_*.kdl`` and
+``SeraphinConfig``—**not** hard ceilings. You can change **depth (layers)**,
+**width** (``hidden_size`` / ``intermediate_size`` / heads), and **vocabulary
+size** (retrain HF ``tokenizers`` BPE, then pretrain with that tokenizer)
+without leaving the Magnitude-oriented Qwen-style layout. What stays fixed for
+engine fit is the family shape (dense GQA, RoPE/NoPE, loop ``K``, BF16
+safetensors)—not a single parameter count.
+
 Navigation
 ----------
 
