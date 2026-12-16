@@ -1,0 +1,20 @@
+// Tiny model for local smoke tests (CPU/MPS/small GPU)
+model {
+  vocab_size 128000
+  hidden_size 512
+  intermediate_size 1536
+  num_hidden_layers 4
+  num_attention_heads 8
+  num_key_value_heads 2
+  max_position_embeddings 2048
+  rope_theta 1000000.0
+  loop_k 2
+  sliding_window 1024
+  nope_every_n_layers 4
+  mtp_depth 2
+  mtp_loss_weight 0.1
+  tie_word_embeddings true
+  pad_token_id 0
+  bos_token_id 1
+  eos_token_id 2
+}

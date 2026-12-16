@@ -1,74 +1,84 @@
 # Seraphin Training Journal
 
-Running log of dataset validation, decisions, checkpoints, and eval gates. Architecture lives in [architecture.md](architecture.md); this file tracks what we actually verified and ran.
+Running log of dataset validation, decisions, checkpoints, and eval gates. Architecture lives in [architecture.md](architecture.md).
+
+---
+
+## 2026-03-16 — Scope freeze: pretrain + spec only
+
+**Decision:** Seraphin runs **pretrain only**, then publishes weights + modeling + tokenizer + architecture/post-train **spec**. We do **not** generate Stage B synthetic tool trajectories, and we do **not** run SFT or RLVR.
+
+- Canonical think/tool formats and Magnitude inference contracts remain in the spec for downstream post-trainers.
+- Former “Stage B synthetic” is **out of our pipeline** (optional recipe only).
+- Post-train tooling guidance (TRL / Axolotl / OpenRLHF / `datasets` / keep HF BPE) lives under **Post-train recipe** in [architecture.md](architecture.md).
 
 ---
 
 ## 2026-03-16 — Dataset source validation
 
-Validated Hub cards / READMEs for every Stage A–C dataset named in the architecture. Mid-train synthetic trajectories are **ours to generate** (not a Hub source).
+Validated Hub cards for pretrain sources. SFT/tool datasets logged for the **spec recipe only** (not Seraphin jobs).
 
-### Stage A — Pretrain
+### Pretrain (Seraphin runs)
 
 | Repo | Config | License (card) | Status | Notes |
 | --- | --- | --- | --- | --- |
 | `HuggingFaceFW/fineweb-edu` | `sample-10BT` (also `sample-100BT`, `sample-350BT`) | ODC-By 1.0 (+ Common Crawl ToU) | OK | Streamable Parquet; `text` field ready |
 | `HuggingFaceTB/smollm-corpus` | `cosmopedia-v2` | ODC-By (repo card) | OK | `text` ready; ~39M rows |
-| `HuggingFaceTB/smollm-corpus` | `python-edu` | ODC-By card; **file bodies via Software Heritage / Stack-v2 terms** | Caution | **Metadata only** on Hub (`blob_id`, …). Must download contents from SWH S3 (`softwareheritage` bucket) before use — not drop-in `text` |
-| `HuggingFaceTB/finemath` | `finemath-3plus` | ODC-By 1.0 | OK | `text` ready; ~21.4M docs / ~34B tokens. `finemath-4plus` is smaller/higher quality alternative |
+| `HuggingFaceTB/smollm-corpus` | `python-edu` | ODC-By card; **file bodies via Software Heritage / Stack-v2 terms** | Caution | **Metadata only** on Hub. SWH S3 fetch required — optional |
+| `HuggingFaceTB/finemath` | `finemath-3plus` | ODC-By 1.0 | OK | `text` ready; ~21.4M docs |
 
-### Stage B — Mid-train
+### Post-train recipe (spec reference only — not our jobs)
 
-| Source | Status | Notes |
-| --- | --- | --- |
-| Synthetic tool + think trajectories | Not on Hub | Generate into canonical template (JSON-array parallel tools). No third-party repo to validate yet |
-| OpenAPI / JSON Schema packs | TBD | Prefer permissively licensed API docs / specs; list concrete URLs when chosen |
+| Repo | Notes |
+| --- | --- |
+| Synthetic tool/think mid-train | **Not run by Seraphin** |
+| `HuggingFaceTB/smoltalk` | Mixed licenses; ~1M |
+| `Salesforce/xlam-function-calling-60k` | Gated; CC-BY-4.0; 60K |
+| `Team-ACE/ToolACE` | Apache-2.0; ~11.3K |
+| `nvidia/When2Call` | 15K SFT + 9K pref; CC-BY-4.0 |
+| `interstellarninja/hermes_reasoning_tool_use` | Apache-2.0; 51,004 |
 
-### Stage C — SFT
-
-| Repo | Size (actual) | License (card) | Status | Notes |
-| --- | --- | --- | --- | --- |
-| `HuggingFaceTB/smoltalk` | ~1M (`all`) | **Mixed**: new Smol-* subsets Apache-2.0; embedded public sets keep original licenses | OK with caveat | Load `all` or named subsets; document composition for Apache-2.0 model release |
-| `Salesforce/xlam-function-calling-60k` | 60K | CC-BY-4.0 | OK, **gated** | Requires HF login + accept terms. Fields: `query`, `tools`, `answers` (parallel-friendly) |
-| `Team-ACE/ToolACE` | ~11.3K | Apache-2.0 | OK | Complex multi-turn tool dialogs |
-| `nvidia/When2Call` | **15K SFT** + **9K pref** (+ test MCQ) | CC-BY-4.0 | OK; size corrected | Use config `train_sft` for SFT; `train_pref` for Stage D preference/RLVR. Architecture previously said “28K” — that was wrong |
-| `interstellarninja/hermes_reasoning_tool_use` | 51,004 | Apache-2.0 | OK | ShareGPT + `<think>` / `<tool_call>`; map into our array tool format |
-
-### Vision (Phase 2 only — not validating for v1 train)
-
-Deferred: `allenai/pixmo-docs`, `allenai/pixmo-cap`, `agentsea/wave-ui`.
-
-### License fit for public Apache-2.0 Seraphin weights
+### License fit (pretrain → Apache-2.0 weights)
 
 | Concern | Action |
 | --- | --- |
-| ODC-By pretrain (FineWeb-Edu, FineMath, Cosmopedia) | Attribution in model card; usually OK for training weights — keep notices |
-| CC-BY-4.0 (xLAM, When2Call) | Attribution; commercial-ready per cards |
-| SmolTalk mixture | Prefer Apache Smol-* subsets + clearly licensed slices; avoid silently folding restrictive sub-components |
-| `python-edu` / Stack | Confirm Stack-v2 / SWH terms before including code bodies in the mix |
-| xLAM gated | CI/train machines need `huggingface-cli login` |
-
-### Architecture corrections from this pass
-
-1. When2Call: **15K SFT / 9K pref**, not 28K aggregate as a single SFT dump.
-2. `python-edu`: not stream-ready text — needs SWH download step.
-3. xLAM: gated Hub dataset.
-4. SmolTalk: not uniformly Apache-2.0.
+| ODC-By pretrain corpora | Attribution in model card |
+| `python-edu` / Stack | Confirm SWH terms if included |
 
 ---
 
-## Open before first train code
+## 2026-03-16 — Code scaffold + local defaults
 
-- [ ] Choose concrete Stage A token budget (smoke 10–30B vs ≥50B)
-- [ ] Decide: include `python-edu` (with SWH fetch) or substitute another Apache/ODC code corpus with inline `text`
-- [ ] Freeze vocab size (32K vs 48K) and exact Qwen-style width/depth for ~3–4B
-- [ ] Scaffold repo: modeling (Qwen-style + loop K + MTP), tokenizer train script, data loaders
-- [ ] Generate Stage B synthetic trajectory plan
+Frozen for implementation:
+
+| Knob | Choice |
+| --- | --- |
+| Vocab | **128000** (HF `tokenizers` BPE; capable English/code/JSON default) |
+| `python-edu` | **Skipped** (Cosmopedia covers the 30% slot) |
+| Target | `configs/model_3b.kdl` — hidden 2048, 36 layers, GQA 16/2, `loop_k=2`, MTP 3 |
+| Local smoke | `configs/model_debug.kdl` + `configs/pretrain_local.kdl` |
+| Token budget | Still chosen per run (`max_steps` or `max_tokens` in KDL) |
+
+## Open before first full train
+
+- [ ] Choose production token budget (smoke 10–30B vs ≥50B)
+- [x] Skip `python-edu` for local
+- [x] Vocab **128000** HF BPE; ~3B Qwen-style width/depth
+- [x] Scaffold repo: modeling, tokenizer train, pretrain loaders
+- [x] ~~Stage B synthetic plan~~ — cancelled (spec-only)
 
 ---
+
+## 2026-03-16 — Review fixes (pretrain integrity)
+
+- Checkpoint: detached BF16 + omit tied `lm_head.weight` + `clone()`; never mutate live model.
+- Data: Seraphin owns `doc_i % world_size` sharding; do not `prepare(loader)`; `dispatch_batches=False`.
+- LR: `scheduler.step()` only when `accelerator.sync_gradients`.
+- Packaging: `configuration_seraphin.py` + `modeling_seraphin.py` only.
+- Vocab default **128000** (still HF `tokenizers` byte-level BPE).
 
 ## Checkpoint log
 
 | Checkpoint | Context | Stage | Notes |
 | --- | --- | --- | --- |
-| — | — | — | None yet |
+| `artifacts/checkpoints_smoke/checkpoint-5` | 128 | smoke | Re-run after sharding/tied-save fixes |

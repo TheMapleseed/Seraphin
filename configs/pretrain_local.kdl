@@ -1,0 +1,28 @@
+// Default local smoke pretrain (debug model + short context)
+model {
+  path "configs/model_debug.kdl"
+}
+
+tokenizer {
+  path "artifacts/tokenizer"
+}
+
+data {
+  fineweb_config "sample-10BT"
+  // python-edu omitted (SWH fetch); mix is FineWeb 60 / Cosmopedia 30 / FineMath 10
+}
+
+train {
+  output_dir "artifacts/checkpoints"
+  seq_len 512
+  micro_batch_size 1
+  grad_accum 4
+  max_steps 50
+  learning_rate 3e-4
+  weight_decay 0.1
+  warmup_steps 5
+  log_every 1
+  save_every 25
+  seed 42
+  gradient_checkpointing true
+}

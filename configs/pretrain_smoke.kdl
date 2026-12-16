@@ -1,0 +1,28 @@
+// Fully offline smoke: synthetic data + debug model (no Hub downloads)
+model {
+  path "configs/model_debug.kdl"
+}
+
+tokenizer {
+  path "artifacts/tokenizer_smoke"
+}
+
+data {
+  synthetic true
+}
+
+train {
+  output_dir "artifacts/checkpoints_smoke"
+  seq_len 128
+  micro_batch_size 2
+  grad_accum 1
+  max_steps 5
+  learning_rate 3e-4
+  weight_decay 0.1
+  warmup_steps 1
+  log_every 1
+  save_every 5
+  seed 42
+  gradient_checkpointing false
+  mixed_precision auto
+}

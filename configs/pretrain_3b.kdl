@@ -1,0 +1,29 @@
+// Full ~3B local/ remote pretrain template (needs substantial GPU VRAM)
+model {
+  path "configs/model_3b.kdl"
+}
+
+tokenizer {
+  path "artifacts/tokenizer"
+}
+
+data {
+  fineweb_config "sample-10BT"
+}
+
+train {
+  output_dir "artifacts/checkpoints_3b"
+  seq_len 4096
+  micro_batch_size 1
+  grad_accum 16
+  // Prefer setting max_tokens for budget; max_steps used if max_tokens null
+  max_steps 100000
+  // max_tokens 10000000000
+  learning_rate 3e-4
+  weight_decay 0.1
+  warmup_steps 2000
+  log_every 10
+  save_every 1000
+  seed 42
+  gradient_checkpointing true
+}

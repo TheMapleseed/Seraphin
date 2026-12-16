@@ -1,22 +1,23 @@
 # Seraphin Architecture
 
-Single-model pretrain for English instruction-following, tool calling, and compact output reasoning. Magnitude-first local serving; portable PyTorch training path.
+**Scope (frozen):** Seraphin **pretrains** a Qwen-style base and **publishes the public spec** (this document + modeling/tokenizer artifacts). We do **not** run mid-train, SFT, or RLVR. Tool calling, think format, and Magnitude inference contracts are specified so others can post-train from the base.
 
 Training decisions, dataset validation, and checkpoint notes: [JOURNAL.md](JOURNAL.md).
 
 ## Goals
 
-- One trainable checkpoint that does conversation, strict tool calling, and short `<think>` scratchpads.
-- Fit a 3B–4B weight-tied looped dense backbone in GPU VRAM on Magnitude with minimal RAM/NVMe weight streaming.
-- Reliable multi-turn agents: durable prefix holds tools, results, and answers; think KV is ephemeral.
-- Speculative decoding via a co-trained Multi-Token Prediction (MTP) head on structured scaffolding (JSON, tool tags, step markers).
+- One **pretrained** BF16 checkpoint (English + code + math mix) with a Qwen-style looped dense layout aimed at Magnitude.
+- Public **Apache-2.0** release: weights, modeling code, HF BPE tokenizer, and this architecture/post-train spec.
+- Architecture ready for later agent post-train: special tokens reserved, parallel tool format defined, think-KV eviction contract documented — **without Seraphin executing those stages**.
 
 ## Non-goals (v1)
 
+- Mid-train on synthetic tool trajectories, SFT, or RLVR (out of scope; documented only as a **post-train recipe**).
+- Shipping an instruction/tool-tuned “chat” model as the primary artifact — the Hub release is a **base** (+ spec).
 - Multilingual or encyclopedic world knowledge.
 - Ultra-sparse MoE, MLA, or Seismic early-router coupling in the first checkpoint.
 - Native vision / UI grounding in the v1 weights (Phase 2).
-- Frontier-scale pretrain token budgets; v1 targets SmolLM-class English/code capability with strong tooling.
+- Frontier-scale pretrain token budgets; v1 targets SmolLM-class English/code capability.
 
 ## Hardware target
 
@@ -36,11 +37,11 @@ Use the common Hugging Face / PyTorch stack. **Seraphin publishes safetensors on
 | Layer | Choice | Notes |
 | --- | --- | --- |
 | Training | PyTorch | Dense Transformer + loop `K`; portable outside Magnitude |
-| Datasets | `datasets` (HF) | Stream Parquet from the Stage A–D repos |
+| Datasets | `datasets` (HF) | Stream Parquet from the **pretrain** mix only |
 | Weights | **safetensors (BF16)** | Only checkpoint tensor format for train/export/publish; no pickle `.bin`, no GGUF in our release |
 | Config | HF-style `config.json` | Architecture hyperparams (`hidden_size`, GQA heads, `rope`, loop `K`, MTP) |
-| Tokenizer | **Hugging Face `tokenizers` BPE** | Train with the Rust `tokenizers` library (Python package `tokenizers`); export `tokenizer.json` + `tokenizer_config.json` + `special_tokens_map.json` |
-| Chat template | Jinja `chat_template` in tokenizer config | Same canonical roles/specials as Formats below |
+| Tokenizer | **Hugging Face `tokenizers` BPE** | Byte-level BPE via open-source `tokenizers`; default **128000** vocab for capable English/code/JSON; export `tokenizer.json` + configs |
+| Chat template | Jinja `chat_template` in tokenizer config | Shipped for post-trainers; not used in our pretrain loop |
 | Hub publish | Public Hugging Face model repo | BF16 safetensors, tokenizer, `config.json`, **modeling code**, Apache-2.0 license, README — full public release |
 | License | **Apache-2.0** | Model weights, code, and tokenizer artifacts |
 | Family layout | **Qwen-style** | Tensor names, GQA, RoPE metadata aligned to Qwen dense family for Magnitude convert |
@@ -53,7 +54,7 @@ Use the common Hugging Face / PyTorch stack. **Seraphin publishes safetensors on
 
 Yes: **HF BPE via [`huggingface/tokenizers`](https://github.com/huggingface/tokenizers)** — not SentencePiece, not tiktoken-as-source-of-truth.
 
-- Algorithm: **byte-level BPE** (GPT-2 / Llama-3-style family), vocab **32K–48K**.
+- Algorithm: **byte-level BPE** via Hugging Face [`tokenizers`](https://github.com/huggingface/tokenizers) (still open-source BPE — not SentencePiece/tiktoken-as-source). Default vocab **128000** (128K) for a reasonably capable English/code/tooling base.
 - Artifacts Magnitude-adjacent tooling expects: `tokenizer.json` (full merges + vocab + specials).
 - Specials registered as non-splittable AddedTokens: `<think>`, `</think>`, `<tool_call>`, `</tool_call>`, `<tool_result>`, `</tool_result>`, plus role markers.
 - Train on the English/code/JSON slice described under Tokenizer in the model card.
@@ -85,13 +86,14 @@ flowchart LR
 | Component | Spec |
 | --- | --- |
 | Family | **Qwen-style** dense (Magnitude-compatible layout) |
-| Backbone | Dense Transformer, ~3B–4B parameters, weight-tied looped blocks |
-| Loop depth | `K ∈ {2, 4}` (same weights reused `K` times per block stack) |
+| Backbone | Dense Transformer, ~3B parameters (`configs/model_3b.kdl`), weight-tied looped blocks |
+| Loop depth | **`K = 2`** (each unique layer applied twice; FLOPs↑, params unchanged) |
+| Vocab | **128000** HF `tokenizers` byte-level BPE |
 | Attention | Grouped-Query Attention (GQA); prefer ~2–8 KV heads |
 | Positions | Interleaved sliding-window RoPE (local) + periodic global NoPE layers |
 | Context | Starts at **4096**; grows across later checkpoints (8192+) via continued training — see Context growth |
 | LM head | Standard next-token prediction, weight-tied to embeddings when practical |
-| MTP head | Co-trained multi-token prediction (draft 3–5 tokens); enabled from mid-train onward |
+| MTP head | Co-trained multi-token prediction (draft 3–5 tokens) during pretrain |
 | MoE | None in v1 |
 | Vision | None in v1 |
 | License | Apache-2.0 |
@@ -118,7 +120,7 @@ Each published checkpoint documents its context length. Inference durable prefix
 
 ### Tokenizer
 
-- **Library:** Hugging Face `tokenizers` — **byte-level BPE**, vocab **32K–48K** (see Open-source tooling).
+- **Library:** Hugging Face `tokenizers` — **byte-level BPE**, vocab **128000** default (see Open-source tooling).
 - Train mix (illustrative): ~2GB slice of `HuggingFaceFW/fineweb-edu` (`sample-10BT`) + `HuggingFaceTB/smollm-corpus` (`python-edu`) + tool/JSON text from function-calling corpora.
 - Bias toward English prose, Python/TypeScript/Bash, and JSON/XML schema fragments.
 - Registered special tokens (non-splittable AddedTokens in `tokenizer.json`):
@@ -132,9 +134,9 @@ Each published checkpoint documents its context length. Inference durable prefix
 
 ---
 
-## Canonical formats
+## Canonical formats (spec for post-train)
 
-One chat template for mid-train, SFT, RLVR, and inference. Prior thoughts are never durable across turns.
+Part of the **released spec**, not of Seraphin’s pretrain run. Downstream fine-tunes should use this single template. Prior thoughts are never durable across turns.
 
 ### Message layout
 
@@ -224,39 +226,18 @@ Need weather and time zone; call both in parallel.
 
 ---
 
-## Training curriculum
-
-Four stages. Special tokens and the chat template are fixed before mid-train so the base distribution already includes think/tool syntax.
+## Training: pretrain only
 
 ```mermaid
 flowchart LR
-  subgraph stageA [Stage A Pretrain]
-    FW[FineWeb-Edu]
-    Code[SmolLM code]
-    Math[FineMath]
-  end
-  subgraph stageB [Stage B Mid-train]
-    Schema[API and JSON]
-    Synth[Synthetic tool trajectories]
-    ThinkFmt[Think and tool special tokens]
-  end
-  subgraph stageC [Stage C SFT]
-    Chat[SmolTalk]
-    Tools[xlam ToolACE When2Call]
-    Hermes[Hermes think-before-tool]
-  end
-  subgraph stageD [Stage D RLVR]
-    SchemaRew[Schema validity]
-    ExecRew[Tool exec success]
-    LenPen[Length penalty on think]
-  end
-  stageA --> stageB --> stageC --> stageD
-  stageD --> Infer[Magnitude infer]
-  Infer --> Evict[Evict think KV]
-  Evict --> Prefix[Durable prefix]
+  Tok[HF BPE tokenizer + reserved specials]
+  Pre[Pretrain FineWeb-Edu Cosmopedia FineMath]
+  Pub[Public Hub BF16 + modeling + spec]
+  Tok --> Pre --> Pub
+  Pub --> Others[Others may post-train per recipe below]
 ```
 
-### Stage A — Pretrain (base English + code + logic)
+### Pretrain (what Seraphin runs)
 
 | Dataset | Config | License | Mix |
 | --- | --- | --- | --- |
@@ -266,83 +247,74 @@ flowchart LR
 
 - **Token budget:** smoke-test **10B–30B**; preferred production base **≥50B–100B**.
 - **Seq:** packed `max_seq_len = 4096` first; later checkpoints extend (see Context growth).
-- **Objective:** next-token LM only (MTP optional warmup late in Stage A; required from Stage B).
-- **Ceiling:** SmolLM-class English/code — not a general encyclopedia.
-- **`python-edu` caveat:** Hub rows are metadata (`blob_id`, …); file text must be fetched from Software Heritage S3 before training. See [JOURNAL.md](JOURNAL.md). Omit or replace if that pipeline is not ready.
-- **Validation:** Source cards verified 2026-03-16 in the journal.
+- **Objective:** next-token LM; co-train **MTP** during pretrain if the head is in the graph (no tool mid-train required for that).
+- **Ceiling:** SmolLM-class English/code — not a tool-calling chat model out of the box.
+- **Tokenizer:** train BPE on the pretrain slice; **register** think/tool specials and ship `chat_template` so post-trainers do not resize embeddings later.
+- **`python-edu` caveat:** Hub rows are metadata only; SWH fetch required. See [JOURNAL.md](JOURNAL.md). Omit if that pipeline is not ready.
+- **Validation:** Pretrain source cards verified in the journal.
 
-### Stage B — Mid-train (tools + reasoning injected into the base)
+### Evaluation (pretrain release gates)
 
-Missing from earlier drafts; this stage is where tooling and think format enter the distribution.
-
-| Focus | Content |
+| Suite | What it measures |
 | --- | --- |
-| Schemas | OpenAPI / JSON Schema docs, packed function definitions |
-| Trajectories | Synthetic multi-turn tool → result → retry chains using the canonical template |
-| Reasoning format | Forced `<think>` / `<tool_call>` / `<tool_result>` special tokens |
-| Code+JSON | Short structured emission practice for MTP |
+| LM loss / perplexity | Held-out FineWeb-Edu / FineMath / Cosmopedia slices |
+| Basic generation | Coherent English and code continuation smoke tests |
+| Artifact check | BF16 safetensors load; config + modeling + tokenizer + specials present |
 
-- **Token budget:** **5B–20B**.
-- **Objective:** LM + MTP on packed sequences.
-- **Outcome:** special tokens and tool syntax are native before SFT, not bolted on.
+Tool/schema/abstention evals belong to **post-train**, not Seraphin’s release bar.
 
-### Stage C — SFT (dialogue, schemas, abstention)
+### Quick pipeline checklist (Seraphin)
 
-Unify all sources into the **one** chat template above.
-
-| Dataset | Size | License | Role |
-| --- | --- | --- | --- |
-| `HuggingFaceTB/smoltalk` | ~1M (`all`) | Mixed (Smol-* Apache-2.0; embedded sets keep originals) | Multi-turn chat; prefer Apache subsets for license clarity |
-| `Salesforce/xlam-function-calling-60k` | 60K | CC-BY-4.0 (**gated**) | Single and parallel tool calls; requires HF auth |
-| `Team-ACE/ToolACE` | ~11.3K | Apache 2.0 | Nested multi-step API chains |
-| `nvidia/When2Call` | 15K SFT + 9K pref | CC-BY-4.0 | Configs `train_sft` / `train_pref`; abstain / clarify |
-| `interstellarninja/hermes_reasoning_tool_use` | 51,004 | Apache 2.0 | Think-before-tool → map into `<think>` + array `<tool_call>` |
-
-- **Epochs:** typically 1–2 over the mixed mix; upsample When2Call enough to avoid over-calling.
-- **Length:** prefer concise think spans in supervised targets (aligns with RLVR length penalty).
-
-### Stage D — RLVR (reliability, not imitation)
-
-Rewards (verifiable where possible):
-
-| Signal | Intent |
-| --- | --- |
-| Schema validity | Emitted `<tool_call>` parses and matches declared tool JSON Schema |
-| Exec success | Tool sandbox returns success / task-complete |
-| Abstention | No tool when none is needed; clarify when args are underspecified |
-| Think length penalty | Discourage verbose scratchpads; favor compact plans |
-| Answer quality | Task success / preference where a verifier exists |
-
-Without Stage D, Stages B–C teach imitation; schema-correct, short-think, executable tool use will not stick.
-
-### Evaluation (gate each stage / release)
-
-Run before promoting a checkpoint to a public Hub revision.
-
-| Suite | What it measures | Pass signal |
-| --- | --- | --- |
-| **Schema validity** | `<tool_call>` JSON parses; each element matches declared tool JSON Schema | High parse + schema pass rate on held-out tool prompts |
-| **Parallel tools** | Multi-call arrays emit N≥2 when needed; `<tool_result>` order alignment | Correct arity and argument binding on parallel fixtures |
-| **Abstention (When2Call-style)** | No tool when answerable directly; clarify when underspecified | Low false-positive tool rate; clarification when required |
-| **Think length** | Tokens between `<think>` and `</think>` | Short median think; RLVR length penalty reflected |
-| **Exec / task success** | Tool sandbox returns success on agent tasks | Task-complete rate on a fixed tool-eval set |
-| **Regression chat** | SmolTalk-style instruction following without tools | No collapse of plain dialogue after tool mid-train/SFT |
-
-Log metrics next to each checkpoint (`4096` vs later long-context releases). Do not publish a revision that regresses schema validity or abstention without a documented reason.
-
-### Quick pipeline checklist
-
-1. Train 32K–48K HF `tokenizers` BPE; register specials; write `tokenizer.json` + chat template (parallel array tool format).
-2. Stage A pretrain on FineWeb-Edu / SmolLM / FineMath at 4096; checkpoint **BF16 safetensors**.
-3. Stage B mid-train on schemas + synthetic tool/think trajectories (incl. parallel calls) + MTP.
-4. Stage C SFT on unified template (SmolTalk + tool corpora + When2Call + Hermes).
-5. Stage D RLVR with schema/exec/length/abstain rewards; run **Evaluation** gates.
-6. Publish **public** HF repo: BF16 safetensors + Qwen-style modeling code + tokenizer + Apache-2.0; leave GGUF to Magnitude/users.
-7. Later checkpoints: extend context, re-eval, publish new revision.
+1. Train 128K (128000) HF `tokenizers` BPE on a large text slice; register specials; ship chat template in the tokenizer config.
+2. Pretrain on FineWeb-Edu / Cosmopedia / FineMath at 4096; checkpoint **BF16 safetensors**.
+3. Publish **public** HF repo: weights + Qwen-style modeling code + tokenizer + **this spec** (Apache-2.0); leave GGUF to Magnitude/users.
+4. Optional later base checkpoints: extend context, re-check LM gates, publish new revision.
 
 ---
 
-## Inference contract (Magnitude)
+## Post-train recipe (spec only — Seraphin does not run this)
+
+Recommended path for anyone turning the base into a tool/reason agent. Datasets validated in [JOURNAL.md](JOURNAL.md) for reference; **not** Seraphin training jobs.
+
+There is **no** synthetic mid-train in Seraphin’s own pipeline. Downstream trainers may add it.
+
+### Tools for further training
+
+Stay on the same open-source stack as the base release. Do **not** retrain the tokenizer or change the chat/tool wire format.
+
+| Job | Use | Do not |
+| --- | --- | --- |
+| Load base | Published Seraphin modeling code + `safetensors` via **Hugging Face `transformers`** (or equivalent `from_pretrained` on the Hub repo) | Custom binary formats; discarding shipped `config.json` |
+| Tokenizer | Shipped **`tokenizers` BPE** (`tokenizer.json` + chat template) | New SentencePiece/tiktoken vocab; dropping reserved specials |
+| Data I/O | **`datasets`** (HF) streaming/map; render every row through the shipped `chat_template` | Ad-hoc prompt strings that bypass `<think>` / array `<tool_call>` |
+| Mid-train / continued LM | **PyTorch** + HF Trainer or **TRL** continuum; keep BF16 | Changing tensor layout away from Qwen-style |
+| SFT | **[TRL](https://github.com/huggingface/trl) `SFTTrainer`**, or **Axolotl** / **LLaMA-Factory** pointed at the Seraphin Hub repo | Formats that emit non-array tool JSON or strip specials |
+| Preference (DPO / similar) | **TRL** (`DPOTrainer` / ORPO / KTO) on pairs such as When2Call `train_pref` | Preference data in a different tool schema without conversion |
+| RL with verifiers (RLVR / GRPO-class) | **TRL** GRPO/PPO-style trainers, or **OpenRLHF** / **verl**, with a small tool sandbox that parses `<tool_call>` arrays and returns `<tool_result>` arrays | Rewards that ignore schema validity or encourage long unconstrained CoT |
+| Packing / packing length | Same `max_seq_len` as the checkpoint (4096 first; match later long-context bases) | Packing past `max_position_embeddings` without extending RoPE |
+| Checkpoint out | **BF16 `safetensors`** + updated tokenizer config if template text changes (vocab fixed) | FP32 Hub dumps; replacing specials |
+| Serve check | Convert to GGUF yourself → **Magnitude** (or llama.cpp-class); exercise think-KV eviction per Inference contract | Assuming the base Hub revision is already tool-tuned |
+| Evals | Simple Python harness + JSON Schema validation; optional **BFCL**-style tool benches; When2Call test splits | Judging only chat vibe without schema/parallel/abstention checks |
+
+**Hard rules for post-trainers**
+
+1. Keep **parallel tools** as a JSON **array** inside one `<tool_call>…</tool_call>`; results as a same-order JSON **array** in `<tool_result>`.
+2. Do not resize or replace the embedding table unless you accept a new base; specials are already reserved.
+3. Publish derivatives as BF16 safetensors (Apache-2.0 or compatible) so Magnitude users can convert again.
+4. Document which Seraphin base revision you started from (`config.json` / Hub commit).
+
+### Suggested stages (optional)
+
+1. **Mid-train (optional):** schemas + tool/think trajectories in the canonical template; MTP on structured text.
+2. **SFT:** SmolTalk (license-aware subsets), `Salesforce/xlam-function-calling-60k` (gated), `Team-ACE/ToolACE`, `nvidia/When2Call` (`train_sft`), `interstellarninja/hermes_reasoning_tool_use` — all rendered with the shipped chat template.
+3. **RLVR / preference:** schema validity, tool exec success, abstention (`When2Call` `train_pref`), think-length penalty — via TRL or OpenRLHF/verl + sandbox.
+4. **Post-train evals:** schema parse, parallel arity, abstention, think length, tool-task success, chat regression.
+
+---
+
+## Inference contract (Magnitude, for post-train / serve)
+
+Applies once a checkpoint emits think/tool tokens. Base pretrain alone will not exercise this path.
 
 ### Durable vs ephemeral KV
 
@@ -378,15 +350,16 @@ Alternative rejected for v1: mask-in-place without eviction (wastes KV until tur
 
 ## Phase 2 (explicit deferrals)
 
-Do not block v1 on these. Revisit after the text agent base proves tool/reason quality.
+Out of Seraphin v1 (pretrain + spec).
 
 | Item | Rationale to defer |
 | --- | --- |
-| Ultra-sparse MoE + pre-attention early router | Adds Seismic/prefetch coupling and expert I/O; hurts think-token latency until VRAM residency is proven insufficient |
-| MLA instead of GQA | Stronger KV compression, heavier train/serve complexity |
-| Vision encoder + projector | Dilutes token budget; separate VRAM residency story on Magnitude |
-| Multimodal datasets (`pixmo-docs`, `pixmo-cap`, `wave-ui`) | Align after text tools+reasoning RLVR |
-| Hyperscaler-oriented unlooped wide MoE | Cloud HBM tradeoffs differ from Magnitude local VRAM |
+| Mid-train / SFT / RLVR | Spec-only; not our training scope |
+| Ultra-sparse MoE + pre-attention early router | Seismic/prefetch coupling; not needed for dense VRAM-resident base |
+| MLA instead of GQA | Heavier train/serve complexity |
+| Vision encoder + projector | Separate VRAM story on Magnitude |
+| Multimodal datasets (`pixmo-docs`, `pixmo-cap`, `wave-ui`) | After someone post-trains text tools/reasoning |
+| Hyperscaler-oriented unlooped wide MoE | Different from Magnitude local VRAM |
 
 ### Phase 2 multimodal sketch (non-binding)
 
@@ -401,18 +374,16 @@ Do not block v1 on these. Revisit after the text agent base proves tool/reason q
 
 | Risk | Mitigation |
 | --- | --- |
-| 10B–30B Stage A undertrains the base | Treat as smoke test; prefer ≥50B–100B for a publishable base |
-| SFT-only tools = imitation, fragile schemas | Require Stage B mid-train + Stage D RLVR with schema/exec rewards |
-| Think KV eviction vs RoPE bugs | Separate think cache + contiguous durable positions (Inference contract) |
-| Over-calling tools | Upsample When2Call; RLVR abstention reward |
-| Verbose think traces starve Magnitude decode | Length-penalized RLVR; loops for local deduction; MTP on scaffolds |
-| Scope creep (MoE + vision + MLA) | Phase 2 table; v1 freeze above |
-| Custom layout not in Magnitude families | **Qwen-style** tensor/config layout; ship modeling code + convert notes |
-| Tokenizer mismatch after consumer GGUF convert | Ship HF `tokenizer.json` BPE as source of truth; document specials in the README |
-| Long-context later checkpoints break tools | Re-run Evaluation suite after each context extension |
+| 10B–30B pretrain undertrains the base | Prefer ≥50B–100B for a publishable base |
+| Users expect a tool chat model from the Hub | README: **base + spec**; post-train recipe is separate |
+| Specials unused in pretrain | Still register + ship template so post-train does not resize embeddings |
+| Think KV eviction vs RoPE bugs | Documented for post-train serve; separate think cache + contiguous durable positions |
+| Scope creep (SFT, MoE, vision) | Pretrain-only freeze; Phase 2 table |
+| Custom layout not in Magnitude families | **Qwen-style** tensor/config; ship modeling code + convert notes |
+| Tokenizer mismatch after consumer GGUF convert | Ship HF `tokenizer.json` BPE as source of truth |
 
 ---
 
 ## Bottom line
 
-Seraphin v1 is a **Qwen-style 3B–4B looped dense** model with **GQA**, **hybrid RoPE/NoPE**, **MTP**, **parallel JSON-array tool calls**, and a **four-stage curriculum** plus **eval gates**. Public **Apache-2.0** Hub release: **BF16 safetensors** + modeling code + HF BPE tokenizer; GGUF left to Magnitude/users. Context starts at **4096** and grows across checkpoints. Think KV is **evicted** from the durable prefix; MoE, MLA, early routing, and vision wait for Phase 2.
+Seraphin **pretrains** a **Qwen-style 3B–4B looped dense** base (**GQA**, **hybrid RoPE/NoPE**, **MTP**) on FineWeb-Edu / Cosmopedia / FineMath and **releases the public spec** (formats, inference, optional post-train recipe). We do **not** run synthetic mid-train, SFT, or RLVR. Hub artifact: **BF16 safetensors** + modeling + HF BPE (specials reserved) under **Apache-2.0**; GGUF left to Magnitude/users. Context starts at **4096** and can grow across base checkpoints.
