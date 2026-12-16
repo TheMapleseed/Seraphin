@@ -2,10 +2,20 @@
 Seraphin
 ========
 
-Qwen-style **looped dense** base LM: local **BF16 pretrain**, public **Apache-2.0**
-release (safetensors + modeling + HF BPE). Magnitude users convert to GGUF themselves.
+Engineered specifically for **Magnitude-style** local inference engines
+(tiered VRAM / RAM / SSD serving, quantized KV, prefix sharing, optional GGUF
+ingest). Layout choices—Qwen-family dense tensors, GQA, hybrid RoPE/NoPE,
+VRAM-friendly looped depth—target that class of runtime, not a generic
+cloud-only stack.
 
-**Scope:** pretrain + publish the architecture / post-train **spec**.
+Weights ship as **BF16 safetensors** on purpose: **safety** (no pickle ``.bin``
+load path), **security** (explicit tensor maps, no arbitrary code in the weight
+file), and **flexibility** (train, audit, and convert downstream—including to
+GGUF—without Seraphin locking a single quant). Consumers convert for Magnitude;
+we do not publish official GGUF.
+
+Qwen-style **looped dense** base LM under **Apache-2.0** (modeling + HF BPE
+tokenizer). **Scope:** pretrain + public architecture / post-train **spec**.
 No mid-train / SFT / RLVR in this repo's jobs.
 
 Navigation
