@@ -1,6 +1,6 @@
 # Seraphin Training Journal
 
-**Nav:** [README.rst](README.rst) · [architecture.md](architecture.md) · [LICENSE](LICENSE)
+**Nav:** [README.rst](README.rst) · [architecture.md](architecture.md) · [LICENSE](LICENSE) · [model](seraphin/model/README.rst) · [data](seraphin/data/README.rst) · [tokenizer](seraphin/tokenizer/README.rst)
 
 Running log of dataset validation, decisions, checkpoints, and eval gates. Architecture lives in [architecture.md](architecture.md). Setup and repo map: [README.rst](README.rst).
 

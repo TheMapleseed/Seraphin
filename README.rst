@@ -17,16 +17,22 @@ Navigation
 * `JOURNAL.md <JOURNAL.md>`_ — dataset validation, decisions, checkpoint log
 * `LICENSE <LICENSE>`_ — Apache-2.0
 
-**Package**
+**Package guides (RST)**
+
+* `seraphin/model/README.rst <seraphin/model/README.rst>`_ — architecture internals (GQA, RoPE/NoPE, loop ``K``, MTP)
+* `seraphin/data/README.rst <seraphin/data/README.rst>`_ — mix, sharding, packing
+* `seraphin/tokenizer/README.rst <seraphin/tokenizer/README.rst>`_ — 128K HF BPE + specials
+
+**Package sources**
 
 * `seraphin/__init__.py <seraphin/__init__.py>`_ — public exports
 * `seraphin/model/configuration_seraphin.py <seraphin/model/configuration_seraphin.py>`_ — ``SeraphinConfig``
-* `seraphin/model/modeling_seraphin.py <seraphin/model/modeling_seraphin.py>`_ — ``SeraphinForCausalLM`` (GQA, RoPE/NoPE, loop ``K``, MTP)
-* `seraphin/data/mix.py <seraphin/data/mix.py>`_ — FineWeb / Cosmopedia / FineMath streaming mix + rank shard
+* `seraphin/model/modeling_seraphin.py <seraphin/model/modeling_seraphin.py>`_ — ``SeraphinForCausalLM``
+* `seraphin/data/mix.py <seraphin/data/mix.py>`_ — Hub mix + rank shard
 * `seraphin/data/packing.py <seraphin/data/packing.py>`_ — sequence packing
-* `seraphin/tokenizer/train_tokenizer.py <seraphin/tokenizer/train_tokenizer.py>`_ — 128K HF byte-level BPE
-* `seraphin/tokenizer/chat_template.jinja <seraphin/tokenizer/chat_template.jinja>`_ — chat template for post-train
-* `seraphin/train/pretrain.py <seraphin/train/pretrain.py>`_ — Accelerate BF16 pretrain → safetensors
+* `seraphin/tokenizer/train_tokenizer.py <seraphin/tokenizer/train_tokenizer.py>`_ — BPE train CLI
+* `seraphin/tokenizer/chat_template.jinja <seraphin/tokenizer/chat_template.jinja>`_ — post-train chat template
+* `seraphin/train/pretrain.py <seraphin/train/pretrain.py>`_ — Accelerate BF16 pretrain
 * `seraphin/kdl_config.py <seraphin/kdl_config.py>`_ — KDL config loader
 
 **Configs**
@@ -41,15 +47,52 @@ Navigation
 
 * `pyproject.toml <pyproject.toml>`_ — package metadata and console scripts
 
+Model architecture
+------------------
+
+Seraphin is a **Qwen-style dense** decoder-only Transformer aimed at Magnitude
+local serve (consumers convert our **BF16 safetensors** to GGUF). Full field
+tables and block details live in
+`seraphin/model/README.rst <seraphin/model/README.rst>`_; the frozen product
+spec is `architecture.md <architecture.md>`_.
+
+**Production shape** (``configs/model_3b.kdl``):
+
+* ~**3B** unique parameters: ``hidden_size=2048``, ``intermediate_size=11008``,
+  **36** unique layers, **128000** vocab (HF ``tokenizers`` byte-level BPE).
+* **GQA:** 16 attention heads, **2** KV heads (head dim 128).
+* **Loop ``K=2``:** each unique layer is applied twice → deeper effective stack
+  without doubling weight storage (important for VRAM-resident local decode).
+* **Hybrid positions:** sliding-window **RoPE** on most layers; every 4th layer
+  is **NoPE** (full causal, no rotary) for global mixing and stabler 8-bit Key
+  quant on Magnitude.
+* **RMSNorm + SwiGLU** MLP, bias-free linears (Qwen-family layout).
+* **Tied** ``embed_tokens`` ↔ ``lm_head`` when ``tie_word_embeddings`` is true.
+* **MTP:** three auxiliary heads predict tokens at offsets ``t+2…t+4`` during
+  pretrain (loss weight ``0.1``) to support speculative scaffolding later.
+* **No MoE / no vision** in v1.
+
+Forward sketch::
+
+   tokens → embed
+         → for layer in layers:
+               for _ in range(loop_k):   # weight-tied
+                   x = DecoderLayer(x)  # Attn (RoPE|NoPE) + MLP
+         → RMSNorm → lm_head (+ MTP aux losses if labels)
+
+Context starts at **4096** tokens; later checkpoints may grow (see architecture).
+Think/tool specials are **reserved in the tokenizer** for post-train; pretrain
+is plain packed LM text.
+
 Layout
 ------
 
 ================ ================================================
 Path             Role
 ================ ================================================
-``seraphin/model/``     ``SeraphinConfig`` + ``SeraphinForCausalLM``
-``seraphin/data/``      Streaming 60/30/10 mix + sequence packing
-``seraphin/tokenizer/`` Byte-level BPE train + chat template
+``seraphin/model/``     Architecture — see ``seraphin/model/README.rst``
+``seraphin/data/``      Mix + packing — see ``seraphin/data/README.rst``
+``seraphin/tokenizer/`` BPE + specials — see ``seraphin/tokenizer/README.rst``
 ``seraphin/train/``    Accelerate BF16 pretrain → safetensors
 ``configs/*.kdl``      Model + train configs
 ================ ================================================
@@ -78,6 +121,7 @@ Still **Hugging Face** ``tokenizers`` **byte-level BPE** (open source).
 **128K** is the capable default for English/code/JSON; use ~2GB+ of training
 text (``--max-chars``) so merges are well estimated. Specials
 (``<think>``, ``<tool_call>``, …) are registered for the released spec.
+Details: `seraphin/tokenizer/README.rst <seraphin/tokenizer/README.rst>`_.
 
 2. Offline smoke (no Hub)
 -------------------------
@@ -99,7 +143,8 @@ text (``--max-chars``) so merges are well estimated. Specials
    seraphin-pretrain --config configs/pretrain_local.kdl
 
 Checkpoints land in ``artifacts/checkpoints/checkpoint-*`` as **BF16 safetensors**
-plus modeling + tokenizer files.
+plus modeling + tokenizer files. Data path:
+`seraphin/data/README.rst <seraphin/data/README.rst>`_.
 
 4. ~3B pretrain
 ---------------

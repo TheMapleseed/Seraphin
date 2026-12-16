@@ -1,6 +1,6 @@
 # Seraphin Architecture
 
-**Nav:** [README.rst](README.rst) · [JOURNAL.md](JOURNAL.md) · [LICENSE](LICENSE)
+**Nav:** [README.rst](README.rst) · [JOURNAL.md](JOURNAL.md) · [LICENSE](LICENSE) · [model](seraphin/model/README.rst) · [data](seraphin/data/README.rst) · [tokenizer](seraphin/tokenizer/README.rst)
 
 **Scope (frozen):** Seraphin **pretrains** a Qwen-style base and **publishes the public spec** (this document + modeling/tokenizer artifacts). We do **not** run mid-train, SFT, or RLVR. Tool calling, think format, and Magnitude inference contracts are specified so others can post-train from the base.
 
